@@ -222,6 +222,9 @@ struct SavedFormatCompatibilityTests {
         // Spellings that differ only in case merge, as the editor treats them as one.
         #expect(entries[0].soundsLike == ["marry mo hub", "mirimohub"])
         #expect(entries[0].id.uuidString == "2C16A1B3-6449-4699-AFA3-11B078C71E16")
+        // Merging ignores case the way matching does, whatever the Mac's language.
+        let turkish = [VocabularyEntry(spelling: "Işık"), VocabularyEntry(spelling: "ışık")]
+        #expect(turkish.mergingSpellings.count == 2)
         // Older releases read `word`, so they still load the list, as spellings.
         let written =
             try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries)) as? [[String: Any]]

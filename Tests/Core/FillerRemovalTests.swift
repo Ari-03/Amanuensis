@@ -51,6 +51,11 @@ struct FillerRemovalTests {
         // Kept with the spacing the vocabulary matches.
         #expect(
             clean("Try um  inc today", keeping: [VocabularyEntry(spelling: "UM Inc")]) == "Try um  inc today")
+        // The longer phrase wins here too, so its "um" stays for the rewrite.
+        let ranked = [
+            VocabularyEntry(spelling: "A-B-C-D"), VocabularyEntry(spelling: "x", soundsLike: ["a b c d um"]),
+        ]
+        #expect(clean("a-b-c-d um today", keeping: ranked) == "a-b-c-d um today")
     }
 
     @Test func appliesOnlyToEnglishWhenTheModeAsks() {

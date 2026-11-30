@@ -1086,8 +1086,7 @@ final class AppModel {
         guard !entry.spelling.isEmpty else { return false }
         guard
             !vocabulary.contains(where: {
-                $0.id != entry.id
-                    && $0.spelling.localizedCaseInsensitiveCompare(entry.spelling) == .orderedSame
+                $0.id != entry.id && $0.spelling.caseInsensitiveCompare(entry.spelling) == .orderedSame
             })
         else {
             report(
@@ -1099,7 +1098,7 @@ final class AppModel {
         for text in entry.soundsLike.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
         where !text.isEmpty
             && !([entry.spelling] + soundsLike).contains(where: {
-                $0.localizedCaseInsensitiveCompare(text) == .orderedSame
+                $0.caseInsensitiveCompare(text) == .orderedSame
             })
         {
             soundsLike.append(text)
