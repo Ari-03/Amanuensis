@@ -204,7 +204,7 @@ struct HomeView: View {
                         "Shape your writing", subtitle: "Choose a mode for the moment.",
                         symbol: "slider.horizontal.3", section: .modes)
                     quickLink(
-                        "Make it your vocabulary", subtitle: "Names, terms, and replacements.",
+                        "Make it your vocabulary", subtitle: "Names and terms, spelled your way.",
                         symbol: "text.book.closed", section: .vocabulary)
                 }
             }.padding(28).frame(maxWidth: 960).frame(maxWidth: .infinity)

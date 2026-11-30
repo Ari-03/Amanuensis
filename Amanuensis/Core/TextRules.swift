@@ -1,41 +1,37 @@
 import Foundation
 
-/// Applies literal vocabulary corrections to the original transcript in one pass, then capitalizes
-/// the first letter. Works across scripts: caseless scripts are left alone, and in scripts written
-/// without spaces, such as Chinese, Japanese and Thai, a phrase matches wherever it appears.
+/// Rewrites vocabulary to its saved spelling in one pass, then capitalizes the first letter. Works across
+/// scripts: caseless scripts are left alone, and in scripts written without spaces, such as Chinese,
+/// Japanese and Thai, a phrase matches wherever it appears.
 enum TextRules: Sendable {
+    /// An entry's spelling and each sounds-like text match their words in any capitalization, with any
+    /// whitespace between them, or joined or hyphenated ("marimohub", "Marimo-Hub"), since speech models
+    /// write all three. Matches are whole words, a possessive "'s" may follow, the longest phrase wins,
+    /// and replaced text is never matched again.
     static func apply(_ text: String, vocabulary: [VocabularyEntry], capitalize: Bool) -> String {
-        let rules = vocabulary.enumerated().compactMap { offset, entry -> ReplacementRule? in
-            guard let replacement = entry.replacement, !entry.word.isEmpty else { return nil }
-            return ReplacementRule(source: entry.word, replacement: replacement, order: offset)
-        }.sorted {
-            if $0.source.count != $1.source.count { return $0.source.count > $1.source.count }
+        let rules = vocabulary.enumerated().flatMap { offset, entry in
+            entry.phrases.map { Rule(phrase: $0, spelling: entry.spelling, order: offset) }
+        }.filter { !$0.words.isEmpty }.sorted {
+            if $0.length != $1.length { return $0.length > $1.length }
             return $0.order < $1.order
         }
 
         var result = ""
         var cursor = text.startIndex
+        // A first letter written by the dictionary keeps its case, so "iPhone" never becomes "IPhone".
+        var dictionaryWroteFirstLetter = false
         while cursor < text.endIndex {
-            var matchedRange: Range<String.Index>?
-            var replacement = ""
-            if startsWholeWord(at: cursor, in: text) {
-                for rule in rules {
-                    guard
-                        let range = text.range(
-                            of: rule.source,
-                            options: [.anchored, .caseInsensitive],
-                            range: cursor..<text.endIndex,
-                            locale: Locale(identifier: "en_US_POSIX")
-                        ), endsWholeWord(at: range.upperBound, in: text)
-                    else { continue }
-                    matchedRange = range
-                    replacement = rule.replacement
-                    break
+            let match =
+                startsWholeWord(at: cursor, in: text)
+                ? rules.lazy.compactMap { rule in
+                    rule.end(matchingAt: cursor, in: text).map { (end: $0, spelling: rule.spelling) }
+                }.first { endsWholeWord(at: $0.end, in: text) } : nil
+            if let match {
+                if !result.contains(where: \.isLetter) {
+                    dictionaryWroteFirstLetter = match.spelling.contains(where: \.isLetter)
                 }
-            }
-            if let matchedRange {
-                result.append(replacement)
-                cursor = matchedRange.upperBound
+                result.append(match.spelling)
+                cursor = match.end
             } else {
                 result.append(text[cursor])
                 cursor = text.index(after: cursor)
@@ -43,7 +39,9 @@ enum TextRules: Sendable {
         }
 
         // Title case, not upper case: Georgian keeps its letters, and "ǆ" becomes "ǅ" rather than "Ǆ".
-        if capitalize, let firstLetter = result.firstIndex(where: { $0.isLetter }) {
+        if capitalize, !dictionaryWroteFirstLetter,
+            let firstLetter = result.firstIndex(where: { $0.isLetter })
+        {
             let end = result.index(after: firstLetter)
             let scalars = result[firstLetter].unicodeScalars
             let titled =
@@ -65,8 +63,14 @@ enum TextRules: Sendable {
     /// inside a sentence or without punctuation (names), one touching a dash or quote, one after a
     /// number, and every vocabulary phrase.
     static func removingFillers(from text: String, keeping vocabulary: [VocabularyEntry]) -> String {
-        let phrases = vocabulary.map(\.word).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-            .map(NSRegularExpression.escapedPattern).joined(separator: "|")
+        // Spaced, joined or hyphenated, and longest first, as `apply` matches them.
+        let words = vocabulary.flatMap(\.phrases).map { $0.split(whereSeparator: \.isWhitespace) }
+            .filter { !$0.isEmpty }.sorted {
+                $0.joined(separator: " ").count > $1.joined(separator: " ").count
+            }
+        let phrases = words.map {
+            $0.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: #"(?:\s+|-)?"#)
+        }.joined(separator: "|")
         // A phrase matches first and whole, without the filler's capture group.
         let kept = phrases.isEmpty ? "" : #"(?<!\w)(?i:\#(phrases))(?!\w)|"#
         guard let pattern = try? NSRegularExpression(pattern: kept + filler) else { return text }
@@ -135,10 +139,42 @@ enum TextRules: Sendable {
         return count
     }
 
-    private struct ReplacementRule {
-        var source: String
-        var replacement: String
+    /// One phrase an entry matches, split into words.
+    private struct Rule {
+        var words: [Substring]
+        var length: Int
+        var spelling: String
         var order: Int
+
+        init(phrase: String, spelling: String, order: Int) {
+            words = phrase.split(whereSeparator: \.isWhitespace)
+            // Extra spaces in a saved phrase must not let it outrank a longer one.
+            length = words.joined(separator: " ").count
+            self.spelling = spelling
+            self.order = order
+        }
+
+        /// Where the phrase ends if it starts at `start`, compared case-insensitively.
+        func end(matchingAt start: String.Index, in text: String) -> String.Index? {
+            var index = start
+            for (position, word) in words.enumerated() {
+                if position > 0 {
+                    let gap = text[index...].prefix(while: \.isWhitespace)
+                    if !gap.isEmpty {
+                        index = gap.endIndex
+                    } else if index < text.endIndex, text[index] == "-" {
+                        index = text.index(after: index)
+                    }
+                }
+                guard
+                    let range = text.range(
+                        of: word, options: [.anchored, .caseInsensitive], range: index..<text.endIndex,
+                        locale: Locale(identifier: "en_US_POSIX"))
+                else { return nil }
+                index = range.upperBound
+            }
+            return index
+        }
     }
 
     private static func startsWholeWord(at index: String.Index, in text: String) -> Bool {
@@ -161,6 +197,11 @@ enum TextRules: Sendable {
         if isWordCharacter(text[index]) { return false }
         let next = text.index(after: index)
         if isApostrophe(text[index]), next < text.endIndex {
+            // A possessive "'s" may follow: "Marimo Hub's".
+            if text[next] == "s" || text[next] == "S" {
+                let afterS = text.index(after: next)
+                if afterS == text.endIndex || !isWordCharacter(text[afterS]) { return true }
+            }
             return !isWordCharacter(text[next])
         }
         return true
@@ -196,11 +237,11 @@ enum TextRules: Sendable {
 }
 
 extension RecordingEntry {
-    /// What cleanup and vocabulary replacements start from. Fillers are left out here rather than from a
-    /// cleanup model's output, which may be in another language where "um" is a word. Detection does not
-    /// say which language was spoken, so only a recording set to English qualifies.
-    var transcript: String {
+    /// What cleanup and vocabulary start from. Fillers are left out here rather than from a cleanup model's
+    /// output, which may be in another language where "um" is a word. Detection does not say which
+    /// language was spoken, so only a recording set to English qualifies.
+    func transcript(keeping vocabulary: [VocabularyEntry]) -> String {
         guard mode.removesFillers, transcriptionLanguage == .english else { return rawText }
-        return TextRules.removingFillers(from: rawText, keeping: vocabularySnapshot ?? [])
+        return TextRules.removingFillers(from: rawText, keeping: vocabulary)
     }
 }

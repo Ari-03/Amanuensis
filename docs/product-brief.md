@@ -51,14 +51,14 @@ The reference also matches websites. Application matching is explicitly requeste
 
 Proposed behavior: choose the automatic mode from the destination app when recording starts and keep that choice for the recording. A direct mode shortcut takes precedence. Resolve multiple matching modes predictably and expose the chosen mode in the recording UI. Preserve meaning during cleanup; a cleanup error must leave the original transcript available.
 
-## Vocabulary and replacements
+## Vocabulary
 
-Support two distinct entry types in the same section:
+Each entry is a spelling, such as "Marimo Hub", plus optional sounds-like texts a model has been seen to write instead, such as "Mirimo Hub".
 
-- Vocabulary words help the speech model recognize names, technical terms, and unusual spellings where the selected model supports hints.
-- Replacements map a recognized word or phrase to the user's preferred output. For example, "super whisper" becomes "Superwhisper".
+- The finished text is corrected on this Mac with every model, local or API. A spelling or sounds-like text matches its words in any capitalization and spacing, and also run together or hyphenated. There is no fuzzy or phonetic guessing.
+- API speech and cleanup models also receive the spellings as hints. Sounds-like texts are never sent.
 
-Allow adding, editing, and deleting entries. Vocabulary is a recognition hint, not a promise that a model will always recognize the word. Replacement matching needs explicit case and word-boundary rules. Do not silently replace a substring inside an unrelated word.
+Allow adding, editing, and deleting entries. Matching is whole-word, longest phrase first, in one pass that does not cascade. Do not silently replace a substring inside an unrelated word.
 
 The walkthrough says TTS, but the intended operation here is speech-to-text. Text-to-speech is outside the stated scope.
 

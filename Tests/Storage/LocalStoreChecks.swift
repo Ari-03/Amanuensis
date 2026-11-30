@@ -29,7 +29,7 @@ struct LocalStoreChecks {
         try require(!store.hasSavedConfiguration, "A new store has no saved configuration")
         var configuration = SavedConfiguration()
         configuration.settings.appearance = .dark
-        configuration.vocabulary = [VocabularyEntry(word: "Aritra", replacement: "Aritra Das")]
+        configuration.vocabulary = [VocabularyEntry(spelling: "Aritra Das", soundsLike: ["a tree to das"])]
         try store.saveConfiguration(configuration)
         let installation = ModelInstallation(id: "whisper", directory: "local", byteCount: 123)
         try store.saveInstallations([installation])

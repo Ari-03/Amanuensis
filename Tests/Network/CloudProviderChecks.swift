@@ -151,7 +151,7 @@ struct CloudProviderChecks {
         }
         let transcript = try await provider.transcribe(
             audioURL: audioURL, model: model, language: .code("fr"),
-            vocabulary: [.init(word: "Amanuensis"), .init(word: "invalid<keyword")]
+            vocabulary: [.init(spelling: "Amanuensis"), .init(spelling: "invalid<keyword")]
         )
         precondition(transcript == "Hello there.")
         checks += 1
@@ -184,10 +184,10 @@ struct CloudProviderChecks {
 
         model.purpose = .cleanup
         model.apiModelID = "gpt-test"
-        // Every cleanup provider gets the words, never the replacements, which are applied afterwards.
+        // Every cleanup provider gets the spellings, never what they sound like, which is rewritten afterwards.
         let vocabulary = [
-            VocabularyEntry(word: "Amanuensis"),
-            .init(word: "my address", replacement: "private-replacement"),
+            VocabularyEntry(spelling: "Amanuensis"),
+            .init(spelling: "Marimo Hub", soundsLike: ["private-sounds-like"]),
         ]
         var mode = DictationMode(name: "test", preset: .message)
         mode.customPrompt = "hidden-custom-instruction"
@@ -408,7 +408,7 @@ struct CloudProviderChecks {
     }
 
     nonisolated private static func hasVocabulary(_ instructions: String) -> Bool {
-        instructions.contains("- Amanuensis\n- my address") && !instructions.contains("private-replacement")
+        instructions.contains("- Amanuensis\n- Marimo Hub") && !instructions.contains("private-sounds-like")
     }
 
     /// The OpenAI-compatible provider: its two inference requests, model listing, address rules, key
@@ -468,15 +468,16 @@ struct CloudProviderChecks {
             return .json(200, #"{"text":" Hallo. "}"#)
         }
         let heard = try await provider.transcribe(
-            audioURL: audioURL, model: speech, language: .code("de"), vocabulary: [.init(word: "Amanuensis")])
+            audioURL: audioURL, model: speech, language: .code("de"),
+            vocabulary: [.init(spelling: "Amanuensis")])
         precondition(heard == "Hallo.")
         checks += 1
 
         speech.purpose = .cleanup
         speech.apiModelID = "llama3.2:3b"
         let vocabulary = [
-            VocabularyEntry(word: "Amanuensis"),
-            .init(word: "my address", replacement: "private-replacement"),
+            VocabularyEntry(spelling: "Amanuensis"),
+            .init(spelling: "Marimo Hub", soundsLike: ["private-sounds-like"]),
         ]
         var mode = DictationMode(name: "test", preset: .mail)
         mode.customPrompt = "hidden-custom-instruction"
