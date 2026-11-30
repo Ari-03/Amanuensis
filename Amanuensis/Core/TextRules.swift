@@ -63,8 +63,14 @@ enum TextRules: Sendable {
     /// inside a sentence or without punctuation (names), one touching a dash or quote, one after a
     /// number, and every vocabulary phrase.
     static func removingFillers(from text: String, keeping vocabulary: [VocabularyEntry]) -> String {
-        let phrases = vocabulary.flatMap(\.phrases).filter { !$0.isEmpty }.sorted { $0.count > $1.count }
-            .map(NSRegularExpression.escapedPattern).joined(separator: "|")
+        // Spaced, joined or hyphenated, as `apply` matches them.
+        let words: [[String]] = vocabulary.flatMap(\.phrases).map {
+            $0.split(whereSeparator: \.isWhitespace).map {
+                NSRegularExpression.escapedPattern(for: String($0))
+            }
+        }
+        let phrases = words.filter { !$0.isEmpty }.sorted { $0.joined().count > $1.joined().count }
+            .map { $0.joined(separator: #"(?:\s+|-)?"#) }.joined(separator: "|")
         // A phrase matches first and whole, without the filler's capture group.
         let kept = phrases.isEmpty ? "" : #"(?<!\w)(?i:\#(phrases))(?!\w)|"#
         guard let pattern = try? NSRegularExpression(pattern: kept + filler) else { return text }
@@ -142,7 +148,8 @@ enum TextRules: Sendable {
 
         init(phrase: String, spelling: String, order: Int) {
             words = phrase.split(whereSeparator: \.isWhitespace)
-            length = phrase.count
+            // Extra spaces in a saved phrase must not let it outrank a longer one.
+            length = words.joined(separator: " ").count
             self.spelling = spelling
             self.order = order
         }

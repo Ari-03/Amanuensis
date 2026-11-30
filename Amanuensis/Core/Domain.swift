@@ -266,13 +266,17 @@ struct VocabularyEntry: Identifiable, Codable, Equatable, Sendable {
 }
 
 extension [VocabularyEntry] {
-    /// One entry per spelling. Converting old entries can give several with the same spelling: a bare word
-    /// and pairs that replaced mishearings with it. The first keeps its place and gathers the others'
-    /// sounds-like texts.
+    /// One entry per spelling, ignoring case as the editor does. Converting old entries can give several
+    /// with the same spelling: a bare word and pairs that replaced mishearings with it. The first keeps its
+    /// place and spelling and gathers the others' sounds-like texts.
     var mergingSpellings: [VocabularyEntry] {
         var merged: [VocabularyEntry] = []
         for entry in self {
-            guard let index = merged.firstIndex(where: { $0.spelling == entry.spelling }) else {
+            guard
+                let index = merged.firstIndex(where: {
+                    $0.spelling.localizedCaseInsensitiveCompare(entry.spelling) == .orderedSame
+                })
+            else {
                 merged.append(entry)
                 continue
             }

@@ -48,6 +48,9 @@ struct FillerRemovalTests {
                 == "the Oum uh (band), umm, and so")
         #expect(clean("Uh, umm, well", keeping: vocabulary) == "Umm, well")
         #expect(clean("the Oum uh band", keeping: []) == "the Oum band")
+        // Kept with the spacing the vocabulary matches.
+        #expect(
+            clean("Try um  inc today", keeping: [VocabularyEntry(spelling: "UM Inc")]) == "Try um  inc today")
     }
 
     @Test func appliesOnlyToEnglishWhenTheModeAsks() {

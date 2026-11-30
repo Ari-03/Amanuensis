@@ -22,7 +22,7 @@ struct VocabularyView: View {
             SettingsCard {
                 HStack {
                     TextField("Spelling, such as Marimo Hub", text: $spelling).focused($spellingFocused)
-                    TextField("Sounds like, optional, separated by commas", text: $soundsLike)
+                    TextField("Sounds like, optional, separated by semicolons", text: $soundsLike)
                     if editing != nil { Button("Cancel", action: reset) }
                     Button(editing == nil ? "Add" : "Save", action: save).buttonStyle(.borderedProminent)
                         .disabled(spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -81,14 +81,15 @@ struct VocabularyView: View {
     private func edit(_ entry: VocabularyEntry) {
         editing = entry.id
         spelling = entry.spelling
-        soundsLike = entry.soundsLike.joined(separator: ", ")
+        soundsLike = entry.soundsLike.joined(separator: "; ")
         spellingFocused = true
     }
 
+    /// Semicolons separate sounds-like texts because a text copied from History can contain a comma.
     private func save() {
         let entry = VocabularyEntry(
             id: editing ?? UUID(), spelling: spelling,
-            soundsLike: soundsLike.split(separator: ",").map(String.init))
+            soundsLike: soundsLike.split(separator: ";").map(String.init))
         guard model.saveVocabulary(entry) else { return }
         reset()
     }

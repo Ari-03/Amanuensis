@@ -89,6 +89,14 @@ struct TextRulesTests {
         #expect(apply("super whisper is super", vocabulary) == "Superwhisper is great")
     }
 
+    @Test func extraSpacesInASavedPhraseDoNotOutrankALongerOne() {
+        let vocabulary = [
+            VocabularyEntry(spelling: "Short", soundsLike: ["foo      bar"]),
+            VocabularyEntry(spelling: "Long", soundsLike: ["foo bar baz"]),
+        ]
+        #expect(apply("foo bar baz", vocabulary) == "Long")
+    }
+
     @Test func equalLengthPhrasesUseTheFirstEntry() {
         let vocabulary = [
             VocabularyEntry(spelling: "first", soundsLike: ["hello"]),
