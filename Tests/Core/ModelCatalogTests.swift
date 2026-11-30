@@ -201,10 +201,29 @@ struct SavedFormatCompatibilityTests {
         for index in modes.indices { modes[index].migrateModelIDs() }
         #expect(
             modes.map(\.speechModelID).prefix(3) == ["whisper-tiny", "groq-transcribe", "openai-transcribe"])
+        // The old pair only fixed capitals, which a spelling does in any case.
+        #expect(saved.vocabulary.map(\.spelling) == ["Amanuensis"] && saved.vocabulary[0].soundsLike.isEmpty)
         let reencoded = try JSONEncoder().encode(saved)
         let again = try JSONDecoder().decode(SavedConfiguration.self, from: reencoded)
         #expect(again.modes == saved.modes)
         #expect(again.settings == saved.settings)
+        #expect(again.vocabulary == saved.vocabulary)
+    }
+
+    @Test func vocabularyFromBeforeSpellingsBecomesSpellingsWithSoundsLike() throws {
+        let json = #"""
+            [{"id":"2C16A1B3-6449-4699-AFA3-11B078C71E16","word":"Marimo Hub"},
+            {"id":"3C16A1B3-6449-4699-AFA3-11B078C71E16","word":"marry mo hub","replacement":"Marimo Hub"},
+            {"id":"4C16A1B3-6449-4699-AFA3-11B078C71E16","word":"Ari"}]
+            """#
+        let entries = try JSONDecoder().decode([VocabularyEntry].self, from: Data(json.utf8)).mergingSpellings
+        #expect(entries.map(\.spelling) == ["Marimo Hub", "Ari"])
+        #expect(entries[0].soundsLike == ["marry mo hub"])
+        #expect(entries[0].id.uuidString == "2C16A1B3-6449-4699-AFA3-11B078C71E16")
+        // Older releases read `word`, so they still load the list, as spellings.
+        let written =
+            try JSONSerialization.jsonObject(with: JSONEncoder().encode(entries)) as? [[String: Any]]
+        #expect(written?.compactMap { $0["word"] as? String } == ["Marimo Hub", "Ari"])
     }
 
     @Test func historyRowFromBeforeLanguagesRetriesInEnglish() throws {

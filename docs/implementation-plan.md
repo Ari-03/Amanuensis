@@ -37,7 +37,7 @@ Start with a 1040 × 740 pt resizable window, a roughly 200 pt sidebar, and 24 p
 | Home | A quiet strip for WPM, words, and recording time; current mode/input; the recording action and editable shortcut; Create mode and Add vocabulary. No news feed. |
 | Modes | Compact rows showing assigned apps and speech/cleanup selections. The editor puts purpose and models first, with advanced capture/insertion preferences disclosed below. |
 | Models | Searchable table, Speech/Cleanup tabs, All/Installed/Local/API filters. Expand the Whisper family rather than displaying every variant initially. Real download progress and errors stay in the row. |
-| Vocabulary | Inline entry and compact Words/Replacements views. Show replacements as source → result with clear matching rules. |
+| Vocabulary | One form for a spelling and what it sounds like, used to add and edit. State the matching rules on the screen. |
 | History | Date-grouped list beside a selectable transcript. Result and Original views, visible Copy, metadata below. Collapse to list/detail navigation in a narrow window. |
 | Sound | Ordered microphone list, active-input label and meter, explicit exclusions, keyboard-accessible reorder actions. |
 | Configuration | Native grouped controls and actual miniature previews for panel, mini, and notch appearances. Shortcut editing is identical here and on Home. |
@@ -62,13 +62,13 @@ flowchart LR
     I --> K[Record delivery outcome]
 ```
 
-Resolve mode precedence as direct mode shortcut, explicit manual mode override, matching app rule, then default. The mode picker includes Automatic to clear a manual override. Reject duplicate application assignments initially. Freeze mode, models, microphone choice, vocabulary, replacements, and insertion settings for the recording. Changes affect the next recording, except a stricter local-processing policy takes effect immediately.
+Resolve mode precedence as direct mode shortcut, explicit manual mode override, matching app rule, then default. The mode picker includes Automatic to clear a manual override. Reject duplicate application assignments initially. Freeze mode, models, microphone choice, and insertion settings for the recording. Vocabulary is read when the text is finished, so a retry uses the current list. Changes affect the next recording, except a stricter local-processing policy takes effect immediately.
 
 Release during push-to-talk preparation cancels preparation. It must never start recording after the user releases the keys. While busy, reject another start rather than queueing a surprise recording. Every asynchronous result carries a session identity; cancellation invalidates that identity immediately and forbids late insertion. Native work may take longer to stop, so keep its resources leased until it actually exits.
 
 On microphone loss, stop and preserve captured audio, then offer transcription of the captured part or discard. Do not splice in another microphone silently. A newly connected preferred microphone affects the next session. Excluded inputs are never fallback candidates.
 
-Persist raw text before cleanup. Distinguish no speech, cleanup error, and valid empty S1-mini output. Valid empty cleanup means Nothing to insert, with raw text still inspectable. Apply longest whole-phrase replacements in one noncascading pass to the chosen final text, then insertion capitalization. A failed insertion must not rerun speech recognition or cleanup.
+Persist raw text before cleanup. Distinguish no speech, cleanup error, and valid empty S1-mini output. Valid empty cleanup means Nothing to insert, with raw text still inspectable. Apply vocabulary corrections, longest whole phrase first, in one noncascading pass to the chosen final text, then insertion capitalization, which leaves a first letter written by the vocabulary as spelled. A failed insertion must not rerun speech recognition or cleanup.
 
 The first version has one active recording or history retry job. Cancel restores only the playback settings the app changed. Playback pause is limited to supported players; Keep playing is the conservative initial default. Meeting capture must not pause the system audio it is supposed to record.
 

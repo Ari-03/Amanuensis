@@ -322,10 +322,10 @@ final class CloudProviders {
         return value
     }
 
-    /// The words a provider is told about. Replacements are never sent: `TextRules` applies them here,
-    /// to the provider's text, so it needs the words as they were.
+    /// The spellings a provider is told about. What an entry sounds like is never sent: `TextRules`
+    /// rewrites it here, in the provider's text.
     private func hints(from vocabulary: [VocabularyEntry]) -> [String] {
-        vocabulary.map(\.word).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        vocabulary.map(\.spelling).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     private func cleanupInstructions(_ mode: DictationMode, vocabulary: [VocabularyEntry]) -> String {

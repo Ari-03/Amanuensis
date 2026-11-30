@@ -170,7 +170,7 @@ final class AppModel {
                     settings.apiModelOverrides[new] = settings.apiModelOverrides[new] ?? override
                 }
             }
-            vocabulary = saved.vocabulary
+            vocabulary = saved.vocabulary.mergingSpellings
             microphones = saved.microphones
             history = opened.loadRecordings()
             speedSamples = TranscriptionSpeed.samples(in: history)
@@ -269,7 +269,6 @@ final class AppModel {
         entry.destinationApp = frontmost?.localizedName
         entry.speechSnapshot = effectiveModel(chosen.speechModelID)
         entry.cleanupSnapshot = chosen.cleanupModelID.flatMap(effectiveModel)
-        entry.vocabularySnapshot = vocabulary
         entry.language = language(for: chosen)
         activeID = id
         activeEntry = entry
@@ -512,7 +511,7 @@ final class AppModel {
         } else {
             let result = try await speechEngine(for: speech).transcription(
                 audioURL: audioURL, model: speech, language: entry.transcriptionLanguage,
-                vocabulary: entry.vocabularySnapshot ?? [])
+                vocabulary: vocabulary)
             raw = result.text
             // Local models report their own time, which leaves out reading the file and any reload.
             seconds = result.modelSeconds ?? (ContinuousClock.now - started) / .seconds(1)
@@ -529,7 +528,7 @@ final class AppModel {
             return
         }
 
-        let transcript = entry.transcript
+        let transcript = entry.transcript(keeping: vocabulary)
         var selectedText = transcript
         // A transcript of nothing but fillers leaves nothing to clean or insert.
         if let cleanup = entry.cleanupSnapshot, entry.cleanupNotice == nil, !transcript.isEmpty {
@@ -556,7 +555,7 @@ final class AppModel {
             case (false, .failure(let error)):
                 entry.error = "Cleanup failed: \(error.localizedDescription)"
                 entry.finalText = TextRules.apply(
-                    transcript, vocabulary: entry.vocabularySnapshot ?? [],
+                    transcript, vocabulary: vocabulary,
                     capitalize: entry.mode.capitalize)
                 entry.status = .failed
                 originalOffer = (id, entry.finalText)
@@ -568,7 +567,7 @@ final class AppModel {
         }
         try ensureActive(id)
         entry.finalText = TextRules.apply(
-            selectedText, vocabulary: entry.vocabularySnapshot ?? [], capitalize: entry.mode.capitalize)
+            selectedText, vocabulary: vocabulary, capitalize: entry.mode.capitalize)
         entry.status = entry.finalText.isEmpty ? .empty : .complete
         activeEntry = entry
         try store?.upsertRecording(entry)
@@ -592,13 +591,13 @@ final class AppModel {
         try complete(entry, message: entry.deliveryMessage ?? "Your transcript is ready.", outcome: outcome)
     }
 
-    /// Cloud models also get the recording's vocabulary. S1-mini takes none.
+    /// Cloud models also get the vocabulary's spellings as hints. S1-mini takes none.
     private func clean(_ text: String, with cleanup: ModelDescriptor, for entry: RecordingEntry) async throws
         -> String
     {
         if cleanup.location == .cloud {
             return try await cloud.clean(
-                text: text, model: cleanup, mode: entry.mode, vocabulary: entry.vocabularySnapshot ?? [])
+                text: text, model: cleanup, mode: entry.mode, vocabulary: vocabulary)
         }
         guard cleanup.engine == .s1mini else {
             throw AppFailure("This cleanup engine is not supported by this build.")
@@ -1078,20 +1077,43 @@ final class AppModel {
         saveConfiguration()
     }
 
-    func addVocabulary(word: String, replacement: String?) {
-        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+    /// Adds an entry, or replaces the one with the same id. Returns false, with a message, when the
+    /// spelling is empty or another entry already has it.
+    @discardableResult
+    func saveVocabulary(_ entry: VocabularyEntry) -> Bool {
+        var entry = entry
+        entry.spelling = entry.spelling.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entry.spelling.isEmpty else { return false }
         guard
-            !vocabulary.contains(where: { $0.word.localizedCaseInsensitiveCompare(trimmed) == .orderedSame })
+            !vocabulary.contains(where: {
+                $0.id != entry.id
+                    && $0.spelling.localizedCaseInsensitiveCompare(entry.spelling) == .orderedSame
+            })
         else {
-            report(AppFailure("That word or phrase is already in your vocabulary."))
-            return
+            report(
+                AppFailure(
+                    "\(entry.spelling) is already in your vocabulary. Edit it to add what it sounds like."))
+            return false
         }
-        let normalized = replacement?.trimmingCharacters(in: .whitespacesAndNewlines)
-        vocabulary.append(
-            VocabularyEntry(word: trimmed, replacement: normalized?.isEmpty == false ? normalized : nil))
+        var soundsLike: [String] = []
+        for text in entry.soundsLike.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        where !text.isEmpty
+            && !([entry.spelling] + soundsLike).contains(where: {
+                $0.localizedCaseInsensitiveCompare(text) == .orderedSame
+            })
+        {
+            soundsLike.append(text)
+        }
+        entry.soundsLike = soundsLike
+        if let index = vocabulary.firstIndex(where: { $0.id == entry.id }) {
+            vocabulary[index] = entry
+        } else {
+            vocabulary.append(entry)
+        }
         saveConfiguration()
+        return true
     }
+
     func removeVocabulary(_ id: UUID) {
         vocabulary.removeAll { $0.id == id }
         saveConfiguration()

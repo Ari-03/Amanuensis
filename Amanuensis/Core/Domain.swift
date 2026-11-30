@@ -213,10 +213,75 @@ struct DictationMode: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+/// How a name or term should be spelled, and the exact texts a model has been seen to write instead.
+/// `TextRules.apply` rewrites both to `spelling` in the finished text, with every model. API models also
+/// get `spelling` as a hint; `soundsLike` never leaves this Mac.
 struct VocabularyEntry: Identifiable, Codable, Equatable, Sendable {
-    var id: UUID = UUID()
-    var word: String
-    var replacement: String? = nil
+    var id = UUID()
+    var spelling: String
+    var soundsLike: [String] = []
+
+    /// Every phrase the entry matches. Filler removal leaves these alone too.
+    var phrases: [String] { [spelling] + soundsLike }
+
+    init(id: UUID = UUID(), spelling: String, soundsLike: [String] = []) {
+        self.id = id
+        self.spelling = spelling
+        self.soundsLike = soundsLike
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, spelling, soundsLike, word, replacement }
+
+    /// Entries saved before spellings existed were a `word` and an optional `replacement`. A bare word was
+    /// the spelling. A pair rewrote `word` to `replacement`, so it becomes that spelling with `word` as
+    /// what it sounds like.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        if let spelling = try container.decodeIfPresent(String.self, forKey: .spelling) {
+            self.spelling = spelling
+            soundsLike = try container.decodeIfPresent([String].self, forKey: .soundsLike) ?? []
+        } else {
+            let word = try container.decode(String.self, forKey: .word)
+            if let replacement = try container.decodeIfPresent(String.self, forKey: .replacement),
+                !replacement.isEmpty
+            {
+                spelling = replacement
+                // A pair that only fixed capitals needs nothing more: a spelling matches in any case.
+                soundsLike = word.caseInsensitiveCompare(replacement) == .orderedSame ? [] : [word]
+            } else {
+                spelling = word
+            }
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(spelling, forKey: .spelling)
+        try container.encode(soundsLike, forKey: .soundsLike)
+        // Older releases decode `word`, so they still open these settings and read the spelling as a hint.
+        try container.encode(spelling, forKey: .word)
+    }
+}
+
+extension [VocabularyEntry] {
+    /// One entry per spelling. Converting old entries can give several with the same spelling: a bare word
+    /// and pairs that replaced mishearings with it. The first keeps its place and gathers the others'
+    /// sounds-like texts.
+    var mergingSpellings: [VocabularyEntry] {
+        var merged: [VocabularyEntry] = []
+        for entry in self {
+            guard let index = merged.firstIndex(where: { $0.spelling == entry.spelling }) else {
+                merged.append(entry)
+                continue
+            }
+            for text in entry.soundsLike where !merged[index].phrases.contains(text) {
+                merged[index].soundsLike.append(text)
+            }
+        }
+        return merged
+    }
 }
 
 struct MicrophoneDevice: Identifiable, Equatable, Sendable {
@@ -607,7 +672,8 @@ struct RecordingEntry: Identifiable, Codable, Equatable, Sendable {
     var countedInStatistics = false
     var speechSnapshot: ModelDescriptor? = nil
     var cleanupSnapshot: ModelDescriptor? = nil
-    var vocabularySnapshot: [VocabularyEntry]? = nil
+    // Vocabulary is not frozen with a recording: it corrects spelling, so a retry uses today's list and a
+    // newly added fix can be tried on the recording that needed it. Older rows' snapshots are ignored.
     /// The first captured recording in a retry chain, used to count its speech only once.
     var parentRecordingID: UUID? = nil
     /// True when the user pressed Skip during cleanup. Optional so rows saved before it existed still decode.

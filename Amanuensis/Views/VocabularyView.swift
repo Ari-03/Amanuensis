@@ -1,43 +1,38 @@
 import SwiftUI
 
+/// Saved spellings, each with the texts a model has been seen to write instead. One form adds an entry,
+/// or edits the one chosen from the list.
 struct VocabularyView: View {
     @Bindable var model: AppModel
-    @State private var word = ""
-    @State private var replacement = ""
+    @State private var editing: UUID?
+    @State private var spelling = ""
+    @State private var soundsLike = ""
     @State private var search = ""
-    @State private var replacementsOnly = false
-    @FocusState private var entryFocused: Bool
+    @FocusState private var spellingFocused: Bool
     private var entries: [VocabularyEntry] {
-        model.vocabulary.filter {
-            (!replacementsOnly || $0.replacement != nil)
-                && (search.isEmpty || $0.word.localizedCaseInsensitiveContains(search)
-                    || ($0.replacement?.localizedCaseInsensitiveContains(search) ?? false))
-        }
+        guard !search.isEmpty else { return model.vocabulary }
+        return model.vocabulary.filter { $0.phrases.contains { $0.localizedCaseInsensitiveContains(search) } }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             ScreenHeader(
-                title: "Your words, understood.",
-                subtitle: "Keep names and specialist terms close. Fix recurring mistakes once.")
+                title: "Your words, spelled your way.",
+                subtitle: "Save how a name or term is spelled, and every model's result uses it.")
             SettingsCard {
                 HStack {
-                    TextField("Word or phrase", text: $word).focused($entryFocused)
-                    Image(systemName: "arrow.right").foregroundStyle(.tertiary)
-                    TextField("Replacement, optional", text: $replacement)
-                    Button("Add", action: add).buttonStyle(.borderedProminent)
-                        .disabled(word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }.textFieldStyle(.roundedBorder).onSubmit(add)
+                    TextField("Spelling, such as Marimo Hub", text: $spelling).focused($spellingFocused)
+                    TextField("Sounds like, optional, separated by commas", text: $soundsLike)
+                    if editing != nil { Button("Cancel", action: reset) }
+                    Button(editing == nil ? "Add" : "Save", action: save).buttonStyle(.borderedProminent)
+                        .disabled(spelling.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }.textFieldStyle(.roundedBorder).onSubmit(save)
                 Text(
-                    "Words guide supported API speech models and API cleanup, which receive them. Local models do not use vocabulary hints yet. Replacements work with every model and match whole words and phrases. In languages written without spaces, such as Chinese, Japanese and Thai, a replacement matches anywhere in the text, so a short entry can match inside a longer word."
+                    "Corrections apply to the finished text with every model, local or API. An entry matches its words in any capitalization, and also joined or hyphenated, such as “marimohub” or “Marimo-Hub”. If a model writes something else, such as “Mirimo Hub”, copy it from Result in History into Sounds like. API models also receive your spellings as hints. In languages written without spaces, such as Chinese, Japanese and Thai, an entry matches anywhere in the text, so a short one can match inside a longer word."
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                Picker("Show", selection: $replacementsOnly) {
-                    Text("All words").tag(false)
-                    Text("Replacements").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 230)
                 Spacer()
                 TextField("Find a word", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
             }
@@ -47,41 +42,61 @@ struct VocabularyView: View {
                     systemImage: "text.book.closed",
                     description: Text(
                         search.isEmpty
-                            ? "Add your name, a project, or a phrase you use often."
+                            ? "Add your name, a project, or a term you use often."
                             : "Try another word or phrase.")
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(entries) { entry in
                     HStack(spacing: 14) {
-                        Text(entry.word).textSelection(.enabled)
-                        if let replacement = entry.replacement {
-                            Image(systemName: "arrow.right").foregroundStyle(.tertiary)
-                            Text(replacement).foregroundStyle(.secondary).textSelection(.enabled)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.spelling).textSelection(.enabled)
+                            if !entry.soundsLike.isEmpty {
+                                Text("Sounds like \(entry.soundsLike.joined(separator: ", "))")
+                                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
                         }
                         Spacer()
                         Button {
+                            edit(entry)
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel(
+                            "Edit \(entry.spelling)")
+                        Button {
+                            if editing == entry.id { reset() }
                             model.removeVocabulary(entry.id)
                         } label: {
                             Image(systemName: "trash")
                         }
                         .buttonStyle(.borderless).foregroundStyle(.secondary).accessibilityLabel(
-                            "Remove \(entry.word)")
+                            "Remove \(entry.spelling)")
                     }.padding(.vertical, 7)
                 }.listStyle(.inset).clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }.padding(28)
     }
 
-    private func add() {
-        let trimmed = word.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let trimmedReplacement = replacement.trimmingCharacters(in: .whitespacesAndNewlines)
-        let previousCount = model.vocabulary.count
-        model.addVocabulary(word: trimmed, replacement: trimmedReplacement.isEmpty ? nil : trimmedReplacement)
-        guard model.vocabulary.count > previousCount else { return }
-        word = ""
-        replacement = ""
-        entryFocused = true
+    private func edit(_ entry: VocabularyEntry) {
+        editing = entry.id
+        spelling = entry.spelling
+        soundsLike = entry.soundsLike.joined(separator: ", ")
+        spellingFocused = true
+    }
+
+    private func save() {
+        let entry = VocabularyEntry(
+            id: editing ?? UUID(), spelling: spelling,
+            soundsLike: soundsLike.split(separator: ",").map(String.init))
+        guard model.saveVocabulary(entry) else { return }
+        reset()
+    }
+
+    private func reset() {
+        editing = nil
+        spelling = ""
+        soundsLike = ""
+        spellingFocused = true
     }
 }
