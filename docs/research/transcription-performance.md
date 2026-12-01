@@ -301,7 +301,7 @@ Raw measurements are in [s1-stages.jsonl](data/transcription-performance/s1-stag
 | Apple Speech | A fresh transcriber and analyzer process a completed file. Readiness checking does not prepare this per-recording analyzer. | Benchmark separately; these MLX results do not apply to Apple Speech. |
 | Clipboard | All representations of the prior clipboard are materialized before posting paste. Large images or deferred providers can add time. | Add a span before redesigning preservation behavior. |
 
-Sources: [capture](../../Amanuensis/Audio/AudioCapture.swift), [local engine](../../Packages/LocalSpeech/Sources/LocalSpeech/LocalSpeechEngine.swift), [meeting capture](../../Amanuensis/Audio/MeetingCapture.swift), [Apple Speech](../../Amanuensis/Inference/AppleSpeechEngine.swift), [clipboard](../../Amanuensis/Platform/TextDelivery.swift), [pinned Parakeet implementation](https://github.com/Blaizzy/mlx-audio-swift/blob/01dec7c9bdce3088a6b6b7ab9f2e403458195efb/Sources/MLXAudioSTT/Models/Parakeet/ParakeetModel.swift).
+Sources: [capture](../../Amanuensis/Audio/AudioCapture.swift), [local engine](../../Packages/LocalSpeech/Sources/LocalSpeech/LocalSpeechEngine.swift), [meeting capture, since removed](https://github.com/Ari-03/Amanuensis/blob/be9fafc/Amanuensis/Audio/MeetingCapture.swift), [Apple Speech](../../Amanuensis/Inference/AppleSpeechEngine.swift), [clipboard](../../Amanuensis/Platform/TextDelivery.swift), [pinned Parakeet implementation](https://github.com/Blaizzy/mlx-audio-swift/blob/01dec7c9bdce3088a6b6b7ab9f2e403458195efb/Sources/MLXAudioSTT/Models/Parakeet/ParakeetModel.swift).
 
 ### Storage is a scaling issue, not the leading measured cost
 
