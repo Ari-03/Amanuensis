@@ -42,7 +42,7 @@ struct AppModelChecks {
     @MainActor static var dataDirectory = URL(fileURLWithPath: "/")
 
     @MainActor static func dictationCompletes() async throws {
-        let model = AppModel()
+        let model = makeModel()
         model.toggleRecording()
         try await until { model.phase == .recording }
         model.toggleRecording()
@@ -54,23 +54,25 @@ struct AppModelChecks {
     }
 
     @MainActor static func stopThenSleepKeepsAudio() async throws {
-        let model = AppModel()
+        let model = makeModel()
         model.audio.holdsStop = true
         model.toggleRecording()
         try await until { model.phase == .recording }
         // Stop, then sleep before the capture has handed over its file.
         model.toggleRecording()
+        try await until { model.audio.isStopping }
         let preserving = Task { await model.preserveUnfinishedRecording() }
+        try await until { model.statusMessage == "Saving unfinished work…" }
         try await settle()
         model.audio.finishStop()
-        await preserving.value
+        try await finish(preserving)
         let entry = try require(model.history.first, "History has the recording")
         try expect(entry.status == .interrupted, "status: \(entry.status)")
         try expect(audioExists(entry, in: model), "The only audio survives, so Retry can use it")
     }
 
     @MainActor static func sleepDuringRetryKeepsAudio() async throws {
-        let model = AppModel()
+        let model = makeModel()
         model.toggleRecording()
         try await until { model.phase == .recording }
         model.toggleRecording()
@@ -79,9 +81,9 @@ struct AppModelChecks {
         model.appleSpeech.holdsTranscription = true
         let retrying = Task { await model.retryRecording(original) }
         try await until { model.appleSpeech.isTranscribing }
-        await model.preserveUnfinishedRecording()
-        model.appleSpeech.finishTranscription()
-        await retrying.value
+        // Preservation cancels the held transcription, which ends the retry.
+        try await finish(Task { await model.preserveUnfinishedRecording() })
+        try await finish(retrying)
         let attempt = try require(model.history.first { $0.id != original.id }, "History has the retry")
         try expect(attempt.status == .interrupted, "status: \(attempt.status)")
         try expect(audioExists(attempt, in: model), "The retry keeps its own audio")
@@ -89,7 +91,7 @@ struct AppModelChecks {
     }
 
     @MainActor static func cancelDuringRetryRemovesAudio() async throws {
-        let model = AppModel()
+        let model = makeModel()
         model.toggleRecording()
         try await until { model.phase == .recording }
         model.toggleRecording()
@@ -102,7 +104,7 @@ struct AppModelChecks {
         // Cancel asks for a second press to confirm.
         model.requestCancelRecording()
         model.requestCancelRecording()
-        await retrying.value
+        try await finish(retrying)
         try await until { model.phase == .idle }
         try expect(!model.history.contains { $0.id == attempt.id }, "The retry's row is gone")
         try expect(!audioExists(attempt, in: model), "No audio is left without a row")
@@ -110,13 +112,22 @@ struct AppModelChecks {
     }
 
     @MainActor static func pushToTalkReleaseIsScoped() async throws {
-        let model = AppModel()
+        let model = makeModel()
         // A recording started from the button or menu.
         model.toggleRecording()
         try await until { model.phase == .recording }
         shortcuts().onPushToTalk(false)
         try await settle()
         try expect(model.phase == .recording, "phase after a stray release: \(model.phase)")
+        model.toggleRecording()
+        try await until { model.phase == .complete }
+        // A recording the toggle shortcut started survives a push-to-talk press and release.
+        shortcuts().onToggle()
+        try await until { model.phase == .recording }
+        shortcuts().onPushToTalk(true)
+        shortcuts().onPushToTalk(false)
+        try await settle()
+        try expect(model.phase == .recording, "phase after push-to-talk: \(model.phase)")
         // A recording push-to-talk started still ends on release.
         model.toggleRecording()
         try await until { model.phase == .complete }
@@ -127,6 +138,24 @@ struct AppModelChecks {
     }
 
     // MARK: Helpers
+
+    /// A fresh AppModel that dictates in English, which the speech stand-in transcribes, whatever the
+    /// Mac's language.
+    @MainActor static func makeModel() -> AppModel {
+        let model = AppModel()
+        model.settings.dictationLanguage = .english
+        return model
+    }
+
+    /// Waits for a task, failing instead of hanging if it does not end.
+    @MainActor static func finish(_ task: Task<Void, Never>) async throws {
+        var done = false
+        Task {
+            await task.value
+            done = true
+        }
+        try await until { done }
+    }
 
     @MainActor static func audioExists(_ entry: RecordingEntry, in model: AppModel) -> Bool {
         guard let name = entry.audioFileName else { return false }

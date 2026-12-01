@@ -23,6 +23,8 @@ final class AudioCapture {
     /// While true, `stop` waits for `finishStop`, as the real capture does while it closes the file.
     var holdsStop = false
     private(set) var outputURL: URL?
+    /// Whether a `stop` is waiting for the file.
+    var isStopping: Bool { !stopWaiters.isEmpty }
     private var stopWaiters: [CheckedContinuation<CapturedAudio, any Error>] = []
 
     func refreshDevices() {}
@@ -73,7 +75,7 @@ final class AppleSpeechEngine {
     private(set) var locales: [String: Locale]? = ["en": Locale(identifier: "en_US")]
     private(set) var readyLanguages: Set<String> = ["en"]
     var transcript = "hello from the fake speech engine"
-    /// While true, `transcribe` waits for `finishTranscription` or `cancel`.
+    /// While true, `transcribe` waits for `cancel`, as a long transcription would.
     var holdsTranscription = false
     var isTranscribing: Bool { pending != nil }
     private var pending: CheckedContinuation<String, any Error>?
@@ -82,10 +84,6 @@ final class AppleSpeechEngine {
     func transcribe(url: URL, language code: String) async throws -> String {
         guard holdsTranscription else { return transcript }
         return try await withCheckedThrowingContinuation { pending = $0 }
-    }
-    func finishTranscription() {
-        pending?.resume(returning: transcript)
-        pending = nil
     }
     func cancel() {
         pending?.resume(throwing: CancellationError())

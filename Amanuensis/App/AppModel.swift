@@ -87,9 +87,10 @@ final class AppModel {
     @ObservationIgnored private var activeID: UUID?
     @ObservationIgnored private var cancellingID: UUID?
     @ObservationIgnored private var activeEntry: RecordingEntry?
-    /// The recording the latest press of the toggle shortcut or push-to-talk started, if any. Releasing
-    /// either ends only that one.
+    /// The recording the toggle shortcut's latest press started, if any. Releasing a hold ends only that one.
     @ObservationIgnored private var heldRecordingID: UUID?
+    /// The same for push-to-talk, kept apart so neither shortcut's release ends the other's recording.
+    @ObservationIgnored private var pushToTalkRecordingID: UUID?
     /// The capture a Stop is still closing. Sleep and quit wait for its file instead of discarding it.
     @ObservationIgnored private var closingCapture: (id: UUID, task: Task<CapturedAudio, any Error>)?
     @ObservationIgnored private var startupComplete = false
@@ -888,8 +889,10 @@ final class AppModel {
             } catch {
                 guard activeID == id else {
                     // A file copy can finish after cancellation has already removed its database row.
-                    // Sleep and quit keep the row, so they keep its audio too.
-                    if preservation == nil { try? FileManager.default.removeItem(at: attemptURL) }
+                    // Sleep and quit keep the row, so its audio stays.
+                    if !store.loadRecordings().contains(where: { $0.id == id }) {
+                        try? FileManager.default.removeItem(at: attemptURL)
+                    }
                     return
                 }
                 await fail(activeEntry ?? entry, error: error)
@@ -1434,9 +1437,9 @@ final class AppModel {
                 if down {
                     guard !phase.isBusy else { return }
                     beginRecording()
-                    heldRecordingID = activeID
+                    pushToTalkRecordingID = activeID
                 } else {
-                    guard let id = heldRecordingID, id == activeID else { return }
+                    guard let id = pushToTalkRecordingID, id == activeID else { return }
                     endHeldRecording()
                 }
             },
