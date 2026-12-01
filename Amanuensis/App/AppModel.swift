@@ -89,6 +89,10 @@ final class AppModel {
     @ObservationIgnored private var activeEntry: RecordingEntry?
     /// The recording the toggle shortcut's latest press started, if any. Releasing a hold ends only that one.
     @ObservationIgnored private var heldRecordingID: UUID?
+    /// The same for push-to-talk, kept apart so neither shortcut's release ends the other's recording.
+    @ObservationIgnored private var pushToTalkRecordingID: UUID?
+    /// The capture a Stop is still closing. Sleep and quit wait for its file instead of discarding it.
+    @ObservationIgnored private var closingCapture: (id: UUID, task: Task<CapturedAudio, any Error>)?
     @ObservationIgnored private var startupComplete = false
     @ObservationIgnored private var changingConfiguration = false
     @ObservationIgnored private var retentionTask: Task<Void, Never>?
@@ -339,10 +343,14 @@ final class AppModel {
         let id = entry.id
         phase = .transcribing
         statusMessage = "Saving your recording…"
+        // Its own task, so cancelling the job's work cannot cut the file short.
+        let closing = Task { [audio] in try await audio.stop() }
+        closingCapture = (id, closing)
         work = Task { [weak self] in
             guard let self else { return }
             do {
-                let captured = try await audio.stop()
+                let captured = try await closing.value
+                if closingCapture?.id == id { closingCapture = nil }
                 restorePlayback()
                 try ensureActive(id)
                 var updated = entry
@@ -881,7 +889,10 @@ final class AppModel {
             } catch {
                 guard activeID == id else {
                     // A file copy can finish after cancellation has already removed its database row.
-                    try? FileManager.default.removeItem(at: attemptURL)
+                    // Sleep and quit keep the row, so its audio stays.
+                    if !store.loadRecordings().contains(where: { $0.id == id }) {
+                        try? FileManager.default.removeItem(at: attemptURL)
+                    }
                     return
                 }
                 await fail(activeEntry ?? entry, error: error)
@@ -1320,6 +1331,7 @@ final class AppModel {
             return
         }
         let wasRecording = phase == .recording
+        let closing = closingCapture?.id == id ? closingCapture?.task : nil
         let liveTranscription = detachLive(id)
         liveTranscription?.cancel()
         activeID = nil
@@ -1332,9 +1344,9 @@ final class AppModel {
         // Also stops API cleanup.
         cloud.cancel()
         restorePlayback()
-        if wasRecording {
+        if wasRecording || closing != nil {
             do {
-                let captured = try await audio.stop()
+                let captured = if let closing { try await closing.value } else { try await audio.stop() }
                 entry.duration = captured.duration
             } catch { entry.error = error.localizedDescription }
         } else {
@@ -1423,8 +1435,11 @@ final class AppModel {
             onPushToTalk: { [weak self] down in
                 guard let self, !isEditingShortcut else { return }
                 if down {
-                    if !phase.isBusy { beginRecording() }
+                    guard !phase.isBusy else { return }
+                    beginRecording()
+                    pushToTalkRecordingID = activeID
                 } else {
+                    guard let id = pushToTalkRecordingID, id == activeID else { return }
                     endHeldRecording()
                 }
             },

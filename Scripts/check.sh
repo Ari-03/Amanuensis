@@ -11,6 +11,7 @@ xcrun swiftc -swift-version 6 Amanuensis/Core/Domain.swift \
     -o "$checks_dir/storage-checks"
 "$checks_dir/storage-checks"
 if [[ -x Scripts/check-network.sh ]]; then Scripts/check-network.sh; fi
+Scripts/check-app-model.sh
 Scripts/check-shortcuts.sh
 Scripts/check-playback.sh
 Scripts/check-delivery.sh

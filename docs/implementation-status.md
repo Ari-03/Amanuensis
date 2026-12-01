@@ -66,7 +66,7 @@ History rows embed model snapshots, and earlier releases decode `family` as a cl
 - `Scripts/build.sh` completed the Release arm64 build successfully. Deep, strict signature verification passed for `artifacts/Amanuensis.app`, approximately 59 MB excluding model files. Xcode's Metal Toolchain is installed.
 - The app launched as a normal process and created a GUI window. An earlier offscreen render was inspected. Capturing the live window failed because screen-recording permission was unavailable, so full visual interaction has not been verified.
 
-Live microphone capture, Accessibility insertion into another app, and real provider requests remain untested. The new normal-quit/sleep recovery paths pass compilation and code checks but still need interruption testing with live capture.
+Live microphone capture, Accessibility insertion into another app, and real provider requests remain untested. `Scripts/check-app-model.sh` runs the real `AppModel` against stand-in capture, speech, delivery and system services. It covers a full dictation, sleep or quit while Stop is still closing the file, sleep and Cancel during a History retry, and push-to-talk release scoping. Interruption with live capture hardware still needs a manual check.
 
 Focus validation and keyboard-event delivery are separate macOS operations. The app rechecks foreground identity after reading the focused field and posts without suspending, but cannot prevent focus changes after that check or before the destination consumes the event. PID routing prevents a late app switch from redirecting the transcript to an unrelated app. It does not guarantee that field remains focused until consumption; the result reports only that the command was posted.
 
