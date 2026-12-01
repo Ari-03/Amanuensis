@@ -155,6 +155,7 @@ struct DictationMode: Identifiable, Codable, Equatable, Sendable {
     var autoPaste = true
     var capitalize = true
     var playback: PlaybackBehavior = .keepPlaying
+    /// Unused: meeting capture with system audio was removed. Still saved, so older releases can read modes.
     var recordSystemAudio = false
     var identifySpeakers = false
     /// Overrides the Settings language for this mode. Nil means "same as Settings", and is what
@@ -206,7 +207,6 @@ struct DictationMode: Identifiable, Codable, Equatable, Sendable {
         case .meeting:
             mode.cleanupModelID = "s1-mini"
             mode.useLists = true
-            mode.recordSystemAudio = true
             mode.autoPaste = false
         }
         return mode

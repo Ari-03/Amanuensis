@@ -230,11 +230,6 @@ struct ModesView: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                     Toggle("Paste into the active app", isOn: binding(mode, \.autoPaste))
-                    Toggle("Include system audio", isOn: binding(mode, \.recordSystemAudio))
-                    Text(
-                        "System audio requires screen recording permission. Speaker identification is not available yet."
-                    )
-                    .font(.caption).foregroundStyle(.secondary)
                     Picker("Playback while recording", selection: binding(mode, \.playback)) {
                         ForEach([PlaybackBehavior.keepPlaying, .lower, .mute], id: \.self) {
                             Text($0.rawValue).tag($0)

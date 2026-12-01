@@ -62,7 +62,6 @@ final class AppModel {
     /// Providers with an API key in the Keychain. Refreshed whenever a key is saved or removed.
     private(set) var connectedProviders: Set<ModelFamily> = []
     let audio = AudioCapture()
-    let meetingAudio = MeetingCapture()
     let appleSpeech = AppleSpeechEngine()
     let library: ModelLibrary
     let updater = AppUpdater()
@@ -109,16 +108,9 @@ final class AppModel {
         return modes.first(where: { $0.id == settings.selectedModeID }) ?? modes.first
             ?? DictationMode(name: "Voice to text", preset: .dictation)
     }
-    var recordingDuration: Double {
-        activeEntry?.mode.recordSystemAudio == true ? meetingAudio.duration : audio.duration
-    }
-    var recordingLevel: Double {
-        activeEntry?.mode.recordSystemAudio == true ? meetingAudio.level : audio.level
-    }
-
-    var recordingSpectrum: [Double] {
-        activeEntry?.mode.recordSystemAudio == true ? meetingAudio.spectrum : audio.spectrum
-    }
+    var recordingDuration: Double { audio.duration }
+    var recordingLevel: Double { audio.level }
+    var recordingSpectrum: [Double] { audio.spectrum }
 
     /// The newest History text, final if there is one, for the menu bar's Copy last transcript.
     /// History is loaded newest first.
@@ -128,10 +120,7 @@ final class AppModel {
     }
 
     var microphoneName: String {
-        if phase == .recording {
-            return activeEntry?.mode.recordSystemAudio == true
-                ? meetingAudio.selectedDeviceName : audio.selectedDeviceName
-        }
+        if phase == .recording { return audio.selectedDeviceName }
         let available = audio.devices.filter(\.isConnected)
         for preference in microphones where preference.isEnabled {
             if let device = available.first(where: { $0.id == preference.id }) { return device.name }
@@ -190,7 +179,6 @@ final class AppModel {
             allowCloud: { [weak self] in self?.settings.requireLocalProcessing == false },
             compatibleBaseURL: { [weak self] in self?.settings.compatibleBaseURL })
         audio.onInterruption = { [weak self] reason in self?.recordingInterrupted(reason) }
-        meetingAudio.onInterruption = { [weak self] reason in self?.recordingInterrupted(reason) }
         recorder.onPlacementChanged = { [weak self] in self?.settings.recorderPlacement = $0 }
         recorder.onDraggingChanged = { [weak self] in self?.isMovingRecorder = $0 }
         startupComplete = true
@@ -289,16 +277,10 @@ final class AppModel {
                 let url = store.recordingsURL.appendingPathComponent(entry.audioFileName!)
                 // Starting may show the system microphone prompt.
                 defer { microphoneAccess = AudioCapture.access }
-                // Meeting mode keeps transcribing after Stop.
-                var liveTranscription: LiveTranscription?
-                if chosen.recordSystemAudio {
-                    try await meetingAudio.start(preferences: microphones, outputURL: url)
-                } else {
-                    liveTranscription = startLiveTranscription(entry)
-                    var samples: (@Sendable (UnsafeBufferPointer<Int16>) -> Void)?
-                    if let live = liveTranscription { samples = { live.append(pcm16: $0) } }
-                    try await audio.start(preferences: microphones, outputURL: url, samples: samples)
-                }
+                let liveTranscription = startLiveTranscription(entry)
+                var samples: (@Sendable (UnsafeBufferPointer<Int16>) -> Void)?
+                if let live = liveTranscription { samples = { live.append(pcm16: $0) } }
+                try await audio.start(preferences: microphones, outputURL: url, samples: samples)
                 try ensureActive(id)
                 prepareSpeechWhileRecording(entry)
                 liveTranscription?.begin(after: speechPreparation)
@@ -309,7 +291,6 @@ final class AppModel {
                 if settings.playSoundEffects { NSSound(named: "Tink")?.play() }
             } catch {
                 audio.cancel()
-                meetingAudio.cancel()
                 detachLive(id)?.cancel()
                 restorePlayback()
                 guard activeID == id else { return }
@@ -361,12 +342,7 @@ final class AppModel {
         work = Task { [weak self] in
             guard let self else { return }
             do {
-                let captured: CapturedAudio
-                if entry.mode.recordSystemAudio {
-                    captured = try await meetingAudio.stop()
-                } else {
-                    captured = try await audio.stop()
-                }
+                let captured = try await audio.stop()
                 restorePlayback()
                 try ensureActive(id)
                 var updated = entry
@@ -416,7 +392,6 @@ final class AppModel {
         let speech = activeEntry?.speechSnapshot.map(speechEngine(for:))
         let liveTranscription = detachLive(id)
         audio.cancel()
-        meetingAudio.cancel()
         liveTranscription?.cancel()
         speech?.cancel()
         normalizer.cancel()
@@ -431,7 +406,6 @@ final class AppModel {
         Task { [weak self] in
             guard let self else { return }
             await audio.cancelAndWait()
-            await meetingAudio.cancelAndWait()
             await previousWork?.value
             await previousPreparation?.value
             await liveTranscription?.wait()
@@ -825,12 +799,7 @@ final class AppModel {
             guard let self else { return }
             var entry = original
             do {
-                let captured: CapturedAudio
-                if entry.mode.recordSystemAudio {
-                    captured = try await meetingAudio.stop()
-                } else {
-                    captured = try await audio.stop()
-                }
+                let captured = try await audio.stop()
                 // After the file is saved: the worker may be waiting for a model that is still loading.
                 await liveTranscription?.wait()
                 try ensureActive(entry.id)
@@ -1365,17 +1334,11 @@ final class AppModel {
         restorePlayback()
         if wasRecording {
             do {
-                let captured: CapturedAudio
-                if entry.mode.recordSystemAudio {
-                    captured = try await meetingAudio.stop()
-                } else {
-                    captured = try await audio.stop()
-                }
+                let captured = try await audio.stop()
                 entry.duration = captured.duration
             } catch { entry.error = error.localizedDescription }
         } else {
             await audio.cancelAndWait()
-            await meetingAudio.cancelAndWait()
         }
         await stopSpeechPreparation()
         await previousWork?.value

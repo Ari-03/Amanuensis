@@ -272,8 +272,9 @@ final class LocalStore {
         try reloadRecordings()
     }
 
-    /// Runs only when the single app instance opens its store. A crashed meeting's unfinished
-    /// channel files are discarded instead of surviving outside the recording retention policy.
+    /// Runs only when the single app instance opens its store. Releases that had meeting capture left a
+    /// crashed meeting's unfinished channel files here; they are discarded instead of surviving outside
+    /// the recording retention policy.
     private func discardAbandonedMeetingStaging() throws {
         let manager = FileManager.default
         for url in try manager.contentsOfDirectory(at: recordingsURL, includingPropertiesForKeys: nil) {
